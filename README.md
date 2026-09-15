@@ -2,7 +2,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-A simple Chrome extension for Twitter-related functionality.
+A simple Chrome extension for Twitter and Instagram automation.
 
 ## Badges
 
@@ -46,7 +46,7 @@ node local_command_server.js
 ```
 curl -s -X POST http://127.0.0.1:6060/enqueue \
   -H "Content-Type: application/json" \
-  -d '{"id":"mli2b68ds6zs75","action":"likeMany","count":5,"url":"https://x.com/i/lists/1591905950507716608"}' | jq .
+  -d '{"id":"mli2b68ds6zs75","action":"likeMany","count":5,"url":"https://www.instagram.com/explore/"}' | jq .
 ```
 
 - To close the tab automatically after the action finishes, add `"closeDelayMinutes": 2` (or any number of minutes) to the JSON payload. The helper alarm keeps the MV3 service worker awake long enough to remove the tab.

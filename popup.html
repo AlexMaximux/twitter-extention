@@ -17,12 +17,12 @@
   <body>
     <h3>Browser Automation</h3>
     <div>
-      <label for="listUrl">List URL</label>
+      <label for="listUrl">Target URL</label>
       <input
         id="listUrl"
         type="text"
         style="width: 100%"
-        value="https://x.com/i/lists/1591905950507716608"
+        value="https://www.instagram.com/explore/"
       />
     </div>
     <div>
@@ -37,9 +37,15 @@
       <label for="messages">Messages (one per line)</label>
       <textarea id="messages" rows="4" style="width: 100%">[Sample reply]</textarea>
     </div>
+    <div>
+      <label for="tweetText">New Tweet text</label>
+      <textarea id="tweetText" rows="3" style="width: 100%" placeholder="Write a new Tweet here..."></textarea>
+    </div>
+    <button id="postTweet">Post New Tweet</button>
     <button id="navigate">Navigate to Twitter</button>
-    <button id="like">Like a Tweet</button>
-    <button id="like5">Like 5 Tweets</button>
+    <button id="navigateInstagram">Navigate to Instagram</button>
+    <button id="like">Like current item</button>
+    <button id="like5">Like 5 items</button>
     <button id="repostList">Repost 5 from List</button>
     <button id="quoteList">Quote 5 from List</button>
     <button id="replyList">Reply 5 from List</button>

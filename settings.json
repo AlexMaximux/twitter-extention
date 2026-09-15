@@ -1,0 +1,7 @@
+{
+  "defaultKeepTab": false,
+  "defaultCloseDelayMinutes": 0,
+  "pollIntervalSeconds": 2,
+  "allowedActions": ["likeMany", "repostList", "quoteList", "replyList"],
+  "adminToken": ""
+}

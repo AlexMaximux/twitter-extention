@@ -94,6 +94,135 @@ function deliverResult(storageKey, messageAction, res) {
   }
 }
 
+// Helper to start a new Tweet in tab and post text
+async function postTweetInTab(tabId, text) {
+  return executeScriptWithRetries({
+    target: { tabId },
+    func: async providedText => {
+      const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+      const getComposer = () => {
+        const selectors = [
+          'div[role="textbox"][data-testid]',
+          'div[role="textbox"]',
+          'textarea',
+          'input[role="textbox"]',
+        ];
+        for (const sel of selectors) {
+          const elem = document.querySelector(sel);
+          if (elem) return elem;
+        }
+        return null;
+      };
+
+      const setText = (el, content) => {
+        if (!el) return false;
+        try {
+          if (el.isContentEditable) {
+            el.focus();
+            const sel = window.getSelection();
+            const range = document.createRange();
+            range.selectNodeContents(el);
+            range.deleteContents();
+            const node = document.createTextNode(content);
+            range.insertNode(node);
+            range.setStartAfter(node);
+            range.collapse(true);
+            sel.removeAllRanges();
+            sel.addRange(range);
+            el.dispatchEvent(new InputEvent('input', { bubbles: true }));
+            return true;
+          }
+        } catch (e) {}
+        try {
+          if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') {
+            el.value = content;
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+            return true;
+          }
+        } catch (e) {}
+        try {
+          el.innerText = content;
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          return true;
+        } catch (e) {
+          return false;
+        }
+      };
+
+      const findPostButton = () => {
+        const candidates = Array.from(document.querySelectorAll('button, div[role="button"]'));
+        const priorityText = [/tweet/i, /post/i, /send/i];
+        for (const pat of priorityText) {
+          const match = candidates.find(n => n.textContent && pat.test(n.textContent.trim()));
+          if (match) return match;
+        }
+        const testids = ['[data-testid="tweetButton"]', '[data-testid="tweet-button"]'];
+        for (const sel of testids) {
+          const btn = document.querySelector(sel);
+          if (btn) return btn;
+        }
+        return candidates.find(n => n.offsetParent !== null);
+      };
+
+      let composer = null;
+      for (let i = 0; i < 20; i++) {
+        composer = getComposer();
+        if (composer) break;
+        await sleep(400);
+      }
+      if (!composer) throw new Error('Composer textbox not found');
+
+      const ok = setText(composer, providedText);
+      if (!ok) throw new Error('Failed to set tweet text');
+
+      await sleep(300);
+
+      const sendViaShortcut = async () => {
+        try {
+          composer.focus();
+          const dispatchKey = (keyOptions) => {
+            ['keydown', 'keyup'].forEach(type => {
+              composer.dispatchEvent(
+                new KeyboardEvent(type, { key: 'Enter', ...keyOptions, bubbles: true })
+              );
+            });
+          };
+
+          dispatchKey({ metaKey: true });
+          await sleep(500);
+          if (!getComposer()) return true;
+
+          dispatchKey({ ctrlKey: true });
+          await sleep(500);
+          if (!getComposer()) return true;
+        } catch (e) {}
+        return false;
+      };
+
+      let success = await sendViaShortcut();
+      if (!success) {
+        const btn = findPostButton();
+        if (!btn) throw new Error('Post button not found');
+        try {
+          btn.click();
+        } catch (e) {
+          throw new Error('Could not click post button');
+        }
+      }
+
+      await sleep(1200);
+
+      if (getComposer()) {
+        throw new Error('Composer still open after post attempt');
+      }
+
+      return { posted: true };
+    },
+    args: [text],
+  });
+}
+
 // Execute `chrome.scripting.executeScript` with retry logic to handle transient frame/navigation errors.
 function executeScriptWithRetries(options, retries = 3, baseDelay = 300) {
   return new Promise((resolve, reject) => {
@@ -139,7 +268,26 @@ function handleRuntimeMessage(message, sender, sendResponse) {
       executeScriptWithRetries({
         target: { tabId },
         func: () => {
-          const likeButton = document.querySelector('div[data-testid="like"]');
+          const selectors = [
+            'div[data-testid="like"]',
+            '[data-testid="like"]',
+            'button[aria-label="Like"]',
+            'button[aria-label*="Like" i]',
+            'button[aria-label*="like" i]'
+          ];
+          let likeButton = null;
+
+          for (const sel of selectors) {
+            const candidate = document.querySelector(sel);
+            if (candidate) {
+              const label = candidate.getAttribute && candidate.getAttribute('aria-label');
+              if (!label || !/unlike/i.test(label)) {
+                likeButton = candidate;
+                break;
+              }
+            }
+          }
+
           if (likeButton) {
             likeButton.scrollIntoView({ block: 'center', behavior: 'smooth' });
             likeButton.click();
@@ -167,6 +315,42 @@ function handleRuntimeMessage(message, sender, sendResponse) {
       });
       return true; // keep channel open for async sendResponse
     }
+  } else if (message.action === 'postTweet') {
+    const text = (message.text || '').trim();
+    if (!text) {
+      sendResponse({ status: 'error', error: 'Empty tweet text' });
+      return;
+    }
+
+    const targetUrl = message.url || 'https://x.com/compose/tweet';
+    chrome.tabs.create({ url: targetUrl }, tab => {
+      if (!tab || !tab.id) {
+        sendResponse({ status: 'error', error: 'Failed to open tab for postTweet' });
+        return;
+      }
+
+      const listener = (tabId, changeInfo) => {
+        if (tabId !== tab.id || changeInfo.status !== 'complete') return;
+        chrome.tabs.onUpdated.removeListener(listener);
+
+        postTweetInTab(tab.id, text)
+          .then(() => {
+            sendResponse({ status: 'posted', result: { posted: true } });
+            deliverResult('postTweetLastResult', 'postTweetResult', { posted: true });
+            if (!message.keepTab) chrome.tabs.remove(tab.id).catch(() => {});
+          })
+          .catch(err => {
+            const error = (err && err.message) || 'postTweet failed';
+            sendResponse({ status: 'error', error });
+            deliverResult('postTweetLastResult', 'postTweetResult', { error });
+            if (!message.keepTab) chrome.tabs.remove(tab.id).catch(() => {});
+          });
+      };
+
+      chrome.tabs.onUpdated.addListener(listener);
+    });
+
+    return true; // keep channel open until async completion
   } else if (message.action === 'likeMany') {
     const runOnTab = tabId => {
       return executeScriptWithRetries({
@@ -177,10 +361,35 @@ function handleRuntimeMessage(message, sender, sendResponse) {
           const delayMs = (delaySeconds || 30) * 1000;
 
           const getLikeButtons = () => {
-            // Multi-strategy selector to handle varying DOM structures
             const candidates = [];
+            const isInstagram = /(^|\.)instagram\.com$/.test(location.hostname);
 
-            // Strategy A: explicit data-testid="like"
+            if (isInstagram) {
+              Array.from(document.querySelectorAll('button[aria-label], button')).forEach(btn => {
+                const label = btn.getAttribute && btn.getAttribute('aria-label');
+                if (!label) return;
+                if (/\blike\b/i.test(label) && !/\bunlike\b/i.test(label)) {
+                  if (!candidates.some(c => c.btn === btn)) {
+                    candidates.push({ el: btn, btn, reason: 'instagram-like-button' });
+                  }
+                }
+              });
+
+              Array.from(document.querySelectorAll('svg[aria-label]')).forEach(svg => {
+                const label = svg.getAttribute('aria-label') || '';
+                if (/\blike\b/i.test(label) && !/\bunlike\b/i.test(label)) {
+                  const btn = svg.closest('button');
+                  if (btn && !candidates.some(c => c.btn === btn)) {
+                    candidates.push({ el: svg, btn, reason: 'instagram-like-svg' });
+                  }
+                }
+              });
+
+              console.log('Found Instagram like candidates:', candidates.length);
+              return candidates;
+            }
+
+            // Multi-strategy selector to handle varying DOM structures
             Array.from(
               document.querySelectorAll('div[data-testid="like"], [data-testid="like"]')
             ).forEach(el => {
@@ -227,21 +436,24 @@ function handleRuntimeMessage(message, sender, sendResponse) {
           };
 
           const findStatusUrl = node => {
-            // Search up for an <a href=".../status/..."> link
-            let cur = node;
-            while (cur) {
-              try {
-                const a = cur.querySelector && cur.querySelector('a[href*="/status/"]');
-                if (a && a.getAttribute) return a.href || location.origin + a.getAttribute('href');
-              } catch (e) {
-                // ignore cross-origin
+              // Search up for an <a href=".../status/..."> or Instagram post link
+              let cur = node;
+              while (cur) {
+                try {
+                  const a =
+                    (cur.querySelector && cur.querySelector('a[href*="/status/"]')) ||
+                    (cur.querySelector && cur.querySelector('a[href*="/p/"]'));
+                  if (a && a.getAttribute)
+                    return a.href || location.origin + a.getAttribute('href');
+                } catch (e) {
+                  // ignore cross-origin
+                }
+                cur = cur.parentElement;
               }
-              cur = cur.parentElement;
-            }
-            // fallback: search entire document for first status link nearby
-            const nearby = document.querySelector('a[href*="/status/"]');
-            return nearby ? nearby.href || location.origin + nearby.getAttribute('href') : null;
-          };
+              // fallback: search entire document for first status or post link nearby
+              const nearby = document.querySelector('a[href*="/status/"], a[href*="/p/"]');
+              return nearby ? nearby.href || location.origin + nearby.getAttribute('href') : null;
+            };
 
           const scrollDown = async () => {
             window.scrollBy({ top: window.innerHeight * 0.8, behavior: 'smooth' });
@@ -262,9 +474,14 @@ function handleRuntimeMessage(message, sender, sendResponse) {
 
               try {
                 // Ensure this is currently an unliked button (data-testid="like")
-                const isUnliked =
+                const isXUnliked =
                   el && el.getAttribute && el.getAttribute('data-testid') === 'like';
-                if (!isUnliked) continue;
+                const isInstagramUnliked =
+                  btn &&
+                  btn.getAttribute &&
+                  /\blike\b/i.test(btn.getAttribute('aria-label') || '') &&
+                  !/\bunlike\b/i.test(btn.getAttribute('aria-label') || '');
+                if (!isXUnliked && !isInstagramUnliked) continue;
 
                 btn.scrollIntoView({ block: 'center', behavior: 'smooth' });
                 await wait(350 + Math.random() * 300);
@@ -275,9 +492,11 @@ function handleRuntimeMessage(message, sender, sendResponse) {
 
                 const stillLike = el.getAttribute && el.getAttribute('data-testid') === 'like';
                 const ariaPressed = btn.getAttribute && btn.getAttribute('aria-pressed');
+                const ariaLabelAfter = btn.getAttribute && btn.getAttribute('aria-label');
                 const becameLiked =
                   !stillLike ||
                   ariaPressed === 'true' ||
+                  /unlike/i.test(ariaLabelAfter || '') ||
                   !!btn.querySelector('div[data-testid="unlike"]');
 
                 if (becameLiked) {
@@ -1907,6 +2126,13 @@ function handleRuntimeMessage(message, sender, sendResponse) {
                 scrollAttempts++;
               }
 
+              // Wait extra time to ensure Twitter fully processes and saves the reply
+              // before the tab potentially closes
+              if (replied > 0) {
+                console.log('Waiting for Twitter to confirm reply is saved...');
+                await wait(8000 + Math.random() * 2000);
+              }
+
               return { requested: count, replied, repliedUrls };
             },
             args: [count, messages, message.delaySeconds || 30, isSinglePost],
@@ -1921,7 +2147,12 @@ function handleRuntimeMessage(message, sender, sendResponse) {
               deliverResult('replyListLastResult', 'replyListResult', res);
             })
             .finally(() => {
-              if (!message.keepTab) chrome.tabs.remove(tab.id).catch(() => {});
+              if (!message.keepTab) {
+                // Wait for Twitter to fully process and save the reply before closing
+                setTimeout(() => {
+                  chrome.tabs.remove(tab.id).catch(() => {});
+                }, 10000); // 10 second delay to ensure reply is saved
+              }
             });
         }
       });

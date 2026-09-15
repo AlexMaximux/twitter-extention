@@ -31,7 +31,7 @@ node local_command_server.js
 
 Using the popup UI
 
-- Click the extension icon and use the popup controls to run tasks like `Like`, `Like 5`, `Repost list`, and `Quote list`.
+- Click the extension icon and use the popup controls to run tasks like `Post New Tweet`, `Like`, `Like 5`, `Repost list`, `Quote list`, and `Reply list`.
 - The popup registers a temporary message listener and will show an alert with results when complete.
 
 Using the local command server (recommended for automation)
@@ -158,6 +158,12 @@ Qoute:
 curl -X POST http://127.0.0.1:6060/enqueue \
  -H 'Content-Type: application/json' \
  -d '{"action":"quoteList","url":"https://x.com/KavehGhoreishi/status/2021520999746048145","count":1,"messages":["Nice!"]}'
+
+Post tweet:
+
+curl -X POST http://127.0.0.1:6060/enqueue \
+ -H 'Content-Type: application/json' \
+ -d '{"action":"postTweet","text":"Hello from extension automation!"}'
 
 Like
 curl -X POST http://127.0.0.1:6060/enqueue \

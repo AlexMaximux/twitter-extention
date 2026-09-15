@@ -2,11 +2,13 @@
   "manifest_version": 3,
   "name": "Custom Browser Automation",
   "version": "1.0",
-  "description": "A custom Chrome extension for automating browser tasks.",
+  "description": "A custom Chrome extension for automating browser tasks on X/Twitter and Instagram.",
   "permissions": ["scripting", "tabs", "activeTab", "storage"],
   "host_permissions": [
     "https://x.com/*",
     "https://twitter.com/*",
+    "https://www.instagram.com/*",
+    "https://instagram.com/*",
     "http://127.0.0.1/*",
     "http://localhost/*"
   ],
@@ -15,7 +17,7 @@
   },
   "content_scripts": [
     {
-      "matches": ["https://x.com/*", "https://twitter.com/*"],
+      "matches": ["https://x.com/*", "https://twitter.com/*", "https://www.instagram.com/*", "https://instagram.com/*"],
       "js": ["content_script.js"],
       "run_at": "document_idle"
     }

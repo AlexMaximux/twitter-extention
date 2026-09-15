@@ -4,6 +4,12 @@ document.getElementById('navigate').addEventListener('click', () => {
   });
 });
 
+document.getElementById('navigateInstagram').addEventListener('click', () => {
+  chrome.runtime.sendMessage({ action: 'navigate', url: 'https://www.instagram.com/' }, response => {
+    console.log(response.status);
+  });
+});
+
 document.getElementById('like').addEventListener('click', () => {
   chrome.runtime.sendMessage({ action: 'click' }, response => {
     console.log(response.status);
@@ -185,6 +191,42 @@ document.getElementById('quoteList').addEventListener('click', () => {
       console.log(response.status);
     }
   );
+});
+
+// New: Post a standalone tweet
+document.getElementById('postTweet').addEventListener('click', () => {
+  const tweetTextInput = document.getElementById('tweetText');
+  const text = (tweetTextInput && tweetTextInput.value || '').trim();
+  if (!text) {
+    alert('Please enter text for the Tweet first.');
+    return;
+  }
+
+  const listener = message => {
+    if (message && message.action === 'postTweetResult') {
+      try {
+        if (message.error) {
+          alert('Error: ' + message.error);
+        } else if (message.result) {
+          const r = message.result;
+          if (r && r.posted) {
+            alert('Tweet posted successfully!');
+          } else {
+            alert('Tweet post failed or could not be confirmed.');
+          }
+        } else {
+          alert('postTweet completed but no result returned');
+        }
+      } finally {
+        chrome.runtime.onMessage.removeListener(listener);
+      }
+    }
+  };
+  chrome.runtime.onMessage.addListener(listener);
+
+  chrome.runtime.sendMessage({ action: 'postTweet', text }, response => {
+    console.log('postTweet request sent', response && response.status);
+  });
 });
 
 // New: Reply 5 tweets from the list with custom per-tweet messages

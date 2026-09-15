@@ -1,0 +1,46 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Command Server Admin</title>
+    <style>
+      body{font-family:Arial,Helvetica,sans-serif;margin:20px}
+      label{display:block;margin-top:12px}
+      input[type=text],input[type=number],textarea{width:100%;padding:8px}
+      button{margin-top:12px;padding:8px 12px}
+      pre{background:#f4f4f4;padding:12px}
+    </style>
+  </head>
+  <body>
+    <h2>Command Server — Settings</h2>
+    <form id="settingsForm">
+      <label>Admin token
+        <input type="text" id="adminToken" placeholder="leave empty to disable" />
+      </label>
+      <label>defaultKeepTab
+        <select id="defaultKeepTab"><option value="false">false</option><option value="true">true</option></select>
+      </label>
+      <label>defaultCloseDelayMinutes
+        <input type="number" id="defaultCloseDelayMinutes" min="0" />
+      </label>
+      <label>pollIntervalSeconds
+        <input type="number" id="pollIntervalSeconds" min="1" />
+      </label>
+      <label>allowedActions (comma-separated)
+        <input type="text" id="allowedActions" />
+      </label>
+      <button type="submit">Save Settings</button>
+    </form>
+
+    <h3>Queue</h3>
+    <div><button id="discardNext">Discard Next</button> <button id="clearQueue">Clear Queue</button></div>
+    <pre id="queuePre">Loading...</pre>
+
+    <h3>History</h3>
+    <div><button id="clearHistory">Clear History</button></div>
+    <pre id="historyPre">Loading...</pre>
+
+    <script src="/admin/admin.js"></script>
+  </body>
+</html>
